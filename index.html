@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>文字窗帘 - Text Curtain</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    
+    body {
+      background: #f0ece6;
+      overflow: hidden;
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: none;
+      touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    
+    #canvas {
+      display: block;
+      touch-action: none;
+    }
+    
+    /* 移动端启动遮罩：解锁音频必须用户手势 */
+    #startOverlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(240, 236, 230, 0.95);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 2000;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: opacity 0.6s ease;
+    }
+    #startOverlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #startOverlay .start-text {
+      font-family: 'Georgia', serif;
+      font-size: 16px;
+      color: rgba(100, 85, 70, 0.6);
+      letter-spacing: 1px;
+      animation: breathe 2.5s ease-in-out infinite;
+    }
+    #startOverlay .start-icon {
+      font-size: 28px;
+      margin-bottom: 18px;
+      opacity: 0.5;
+      animation: breathe 2.5s ease-in-out infinite;
+    }
+    @keyframes breathe {
+      0%, 100% { opacity: 0.4; transform: scale(1); }
+      50% { opacity: 0.7; transform: scale(1.05); }
+    }
+    
+    #soundToggle {
+      position: fixed;
+      bottom: 28px;
+      right: 28px;
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(100, 85, 70, 0.2);
+      background: rgba(255, 252, 247, 0.9);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      cursor: pointer;
+      font-size: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.3s ease;
+      z-index: 1000;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.05);
+      touch-action: manipulation;
+    }
+    
+    #soundToggle:hover { transform: scale(1.1); }
+    #soundToggle.muted { opacity: 0.35; }
+    
+    .hint {
+      position: fixed;
+      bottom: 30px;
+      left: 28px;
+      font-size: 10.5px;
+      color: rgba(120, 110, 100, 0.4);
+      letter-spacing: 0.4px;
+      font-family: 'Georgia', serif;
+      font-style: italic;
+    }
+    
+    .custom-cursor {
+      position: fixed;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: rgba(80, 65, 50, 0.25);
+      pointer-events: none;
+      z-index: 999;
+      transform: translate(-50%, -50%);
+    }
+    
+    @media (hover: none) {
+      .custom-cursor { display: none; }
+      body { cursor: default; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas"></canvas>
+  <div class="custom-cursor" id="cursor"></div>
+  
+  <!-- 移动端启动遮罩 -->
+  <div id="startOverlay">
+    <div class="start-icon">🪟</div>
+    <div class="start-text">tap to enter the curtain</div>
+  </div>
+  
+  <button id="soundToggle" title="风铃开关">🔔</button>
+  <div class="hint">move gently through the curtain of words</div>
+  
+  <script>
+    // ============ 泰戈尔诗句 ============
+    const TAGORE_POEMS = [
+      "Let life be beautiful like summer flowers",
+      "and death like autumn leaves",
+      "If you shed tears when you miss the sun",
+      "you also miss the stars",
+      "The world has kissed my soul",
+      "with its pain asking for its return in songs",
+      "You smiled and talked to me of nothing",
+      "and I felt that for this I had been waiting long",
+      "The fish in the water is silent",
+      "the animal on the earth is noisy",
+      "the bird in the air is singing",
+      "But man has in him the silence of the sea",
+      "the noise of the earth and the music of the air",
+      "Stray birds of summer come to my window",
+      "to sing and fly away",
+      "And yellow leaves of autumn",
+      "which have no songs flutter and fall there",
+      "with a sigh",
+      "Clouds come floating into my life",
+      "no longer to carry rain or usher storm",
+      "but to add color to my sunset sky",
+      "The trees come up to my window",
+      "like the yearning voice of the dumb earth",
+      "I cannot tell why this heart languishes",
+      "in silence it goes on seeming to ask",
+      "for something still unknown",
+      "The morning will surely come",
+      "the darkness will vanish",
+      "and thy voice pour down in golden streams",
+      "breaking through the sky",
+      "Where the mind is without fear",
+      "and the head is held high",
+      "Where knowledge is free",
+      "Where words come out from the depth of truth",
+      "Where tireless striving stretches its arms",
+      "towards perfection",
+      "Into that heaven of freedom",
+      "my Father let my country awake",
+      "Thou hast thy songs O bird",
+      "I have my silence",
+      "I sit at my window this world is a stranger",
+      "Its songs are for me a language unknown",
+      "Earth is the mirror of heaven",
+      "and love is the light that makes it gleam",
+      "The butterfly counts not months but moments",
+      "and has time enough",
+      "Stars are not afraid to appear like fireflies",
+      "The night opens the flowers in secret",
+      "and the day brings them to the light of the sun",
+      "By the shore of lakes and rivers",
+      "I wander under the silent stars",
+      "The wind whispers through the reeds",
+      "carrying the songs of distant lands",
+      "In the hush of the evening",
+      "I listen to the echoes of eternity",
+      "Let my thoughts come to you",
+      "when I am gone like the afterglow",
+      "of sunset at the margin of starly silence",
+      "Every child comes with the message",
+      "that God is not yet discouraged of man",
+      "The water in a vessel is sparkling",
+      "the water in the sea is dark",
+      "The small truth has words that are clear",
+      "the great truth has great silence",
+      "Love is the only reality",
+      "and it is not a mere sentiment",
+      "It is the ultimate truth that lies",
+      "at the heart of creation",
+      "Death belongs to life as birth does",
+      "The walk is in the raising of the foot",
+      "as in the laying of it down",
+      "Time is endless in thy hands my lord",
+      "There is none to count thy minutes",
+      "Day after day thou keepest adding",
+      "little flowers to thy garland",
+      "Reach high for stars lie hidden in you",
+      "Dream deep for every dream precedes the goal",
+    ];
+
+    // 去掉所有空格和标点，只保留字母
+    const allPoemLetters = TAGORE_POEMS.join('').replace(/[^a-zA-Z]/g, '');
+
+    // ============ 配置 ============
+    const CONFIG = {
+      charSize: 11,
+      columnSpacing: 13,
+      rowSpacing: 16,
+      pushRadius: 120,
+      pushForce: 3.2,
+      columnReturnForce: 0.06,
+      columnDamping: 0.92,
+      fabricStiffness: 0.02,
+      scatterRadius: 80,
+      scatterForce: 2.5,
+      charReturnForce: 0.1,
+      charDamping: 0.88,
+      chimeThrottle: 160,
+      paddingRatio: 0.15,
+    };
+
+    // ============ 全局状态 ============
+    let canvas, ctx;
+    let columns = [];
+    let charGrid = [];
+    let mouseX = -9999, mouseY = -9999;
+    let isMuted = false;
+    let audioCtx = null;
+    let audioReady = false;
+    let lastChimeCol = {};
+    let time = 0;
+    let cursorEl;
+    let textAreaX, textAreaY, textAreaW, textAreaH;
+    let totalCols, totalRows;
+    let rodY;
+    let isMobile = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+
+    // ============ 列对象 ============
+    class Column {
+      constructor(index, originX) {
+        this.index = index;
+        this.originX = originX;
+        this.offsetX = 0;
+        this.velX = 0;
+        this.lastOffsetX = 0;
+      }
+      
+      update() {
+        this.lastOffsetX = this.offsetX;
+        this.velX -= this.offsetX * CONFIG.columnReturnForce;
+        this.velX *= CONFIG.columnDamping;
+        this.offsetX += this.velX;
+      }
+      
+      get currentX() {
+        return this.originX + this.offsetX;
+      }
+    }
+
+    // ============ 字符粒子 ============
+    class CharParticle {
+      constructor(col, row, char, originX, originY, isRod) {
+        this.col = col;
+        this.row = row;
+        this.char = char;
+        this.originX = originX;
+        this.originY = originY;
+        this.offsetX = 0;
+        this.offsetY = 0;
+        this.velX = 0;
+        this.velY = 0;
+        this.isRod = isRod;
+        this.alpha = isRod ? 0.5 : 0.8;
+      }
+
+      update() {
+        if (this.isRod) {
+          this.offsetX = 0;
+          this.offsetY = 0;
+          return;
+        }
+        this.velX -= this.offsetX * CONFIG.charReturnForce;
+        this.velY -= this.offsetY * CONFIG.charReturnForce;
+        this.velX *= CONFIG.charDamping;
+        this.velY *= CONFIG.charDamping;
+        this.offsetX += this.velX;
+        this.offsetY += this.velY;
+      }
+
+      applyForce(fx, fy) {
+        if (this.isRod) return;
+        this.velX += fx;
+        this.velY += fy;
+      }
+
+      get x() {
+        return this.originX + (this.isRod ? 0 : columns[this.col].offsetX) + this.offsetX;
+      }
+      
+      get y() {
+        return this.originY + this.offsetY;
+      }
+
+      get scatterDist() {
+        return Math.sqrt(this.offsetX * this.offsetX + this.offsetY * this.offsetY);
+      }
+    }
+
+    // ============ 音频 ============
+    function initAudio() {
+      if (audioCtx) {
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().then(() => { audioReady = true; }).catch(() => {});
+        } else {
+          audioReady = true;
+        }
+        return;
+      }
+      try {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().then(() => { audioReady = true; }).catch(() => {});
+        } else {
+          audioReady = true;
+        }
+      } catch(e) {
+        console.warn('AudioContext failed:', e);
+      }
+    }
+
+    function unlockAudio() {
+      if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      // iOS需要播放一个近静音音来彻底解锁
+      try {
+        const t = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 1;
+        gain.gain.setValueAtTime(0.001, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(t);
+        osc.stop(t + 0.05);
+        audioReady = true;
+      } catch(e) {}
+    }
+
+    function playChime(colIndex) {
+      if (isMuted || !audioCtx || !audioReady) return;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+        return;
+      }
+      const now = performance.now();
+      if (lastChimeCol[colIndex] && now - lastChimeCol[colIndex] < CONFIG.chimeThrottle) return;
+      lastChimeCol[colIndex] = now;
+
+      const pentatonic = [1, 9/8, 5/4, 3/2, 5/3];
+      const noteIdx = colIndex % pentatonic.length;
+      const octaveShift = Math.floor(colIndex / pentatonic.length) % 2;
+      const freq = 1400 * pentatonic[noteIdx] * (octaveShift === 0 ? 1 : 0.5);
+      const t = audioCtx.currentTime;
+
+      try {
+        const osc1 = audioCtx.createOscillator();
+        const g1 = audioCtx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.value = freq;
+        g1.gain.setValueAtTime(0, t);
+        g1.gain.linearRampToValueAtTime(0.025, t + 0.003);
+        g1.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+        osc1.connect(g1); g1.connect(audioCtx.destination);
+        osc1.start(t); osc1.stop(t + 1.5);
+
+        const osc2 = audioCtx.createOscillator();
+        const g2 = audioCtx.createGain();
+        osc2.type = 'sine';
+        osc2.frequency.value = freq * 2.0;
+        g2.gain.setValueAtTime(0, t);
+        g2.gain.linearRampToValueAtTime(0.006, t + 0.002);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+        osc2.connect(g2); g2.connect(audioCtx.destination);
+        osc2.start(t); osc2.stop(t + 0.7);
+      } catch(e) {}
+    }
+
+    // ============ 启动遮罩 ============
+    function setupStartOverlay() {
+      const overlay = document.getElementById('startOverlay');
+      
+      function dismiss() {
+        initAudio();
+        unlockAudio();
+        overlay.classList.add('hidden');
+        setTimeout(() => { overlay.style.display = 'none'; }, 700);
+      }
+      
+      overlay.addEventListener('touchend', function(e) {
+        e.preventDefault();
+        dismiss();
+      }, { passive: false });
+      
+      overlay.addEventListener('click', function() {
+        dismiss();
+      });
+      
+      // 桌面端不需要遮罩
+      if (!isMobile) {
+        overlay.classList.add('hidden');
+        setTimeout(() => { overlay.style.display = 'none'; }, 100);
+      }
+    }
+
+    // ============ 初始化 ============
+    function init() {
+      canvas = document.getElementById('canvas');
+      ctx = canvas.getContext('2d');
+      cursorEl = document.getElementById('cursor');
+
+      setupStartOverlay();
+      resize();
+      
+      window.addEventListener('resize', resize);
+      document.addEventListener('mousemove', onMouseMove);
+      document.addEventListener('mouseleave', () => { mouseX = mouseY = -9999; });
+      document.addEventListener('mousedown', onPointerDown);
+      
+      canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+      canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+      canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+      canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+      
+      const soundBtn = document.getElementById('soundToggle');
+      soundBtn.addEventListener('click', toggleSound);
+      // 移动端按钮要单独处理，不传给canvas
+      soundBtn.addEventListener('touchend', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSound();
+      }, { passive: false });
+
+      let lastTime = performance.now();
+      function loop(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+        time += dt;
+        update(dt);
+        render();
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      canvas.style.width = w + 'px';
+      canvas.style.height = h + 'px';
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      buildGrid();
+    }
+
+    function buildGrid() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      const padX = w * CONFIG.paddingRatio;
+      const padY = h * CONFIG.paddingRatio;
+      textAreaX = padX;
+      textAreaY = padY;
+      textAreaW = w - padX * 2;
+      textAreaH = h - padY * 2;
+
+      totalCols = Math.floor(textAreaW / CONFIG.columnSpacing);
+      totalRows = Math.floor(textAreaH / CONFIG.rowSpacing);
+
+      const actualW = totalCols * CONFIG.columnSpacing;
+      const actualH = totalRows * CONFIG.rowSpacing;
+      const offsetX = textAreaX + (textAreaW - actualW) / 2;
+      const offsetY = textAreaY + (textAreaH - actualH) / 2;
+
+      rodY = offsetY;
+
+      columns = [];
+      for (let c = 0; c < totalCols; c++) {
+        columns.push(new Column(c, offsetX + c * CONFIG.columnSpacing));
+      }
+
+      charGrid = [];
+
+      for (let c = 0; c < totalCols; c++) {
+        charGrid[c] = [];
+        for (let r = 0; r < totalRows; r++) {
+          const px = columns[c].originX;
+          const py = offsetY + r * CONFIG.rowSpacing;
+          const isRod = (r === 0);
+
+          let char;
+          if (r === 0) {
+            char = '—';
+          } else {
+            // 每列从诗句的不同位置开始，竖排
+            const idx = (c * (totalRows - 1) + (r - 1)) % allPoemLetters.length;
+            char = allPoemLetters[idx];
+          }
+
+          charGrid[c][r] = new CharParticle(c, r, char, px, py, isRod);
+        }
+      }
+    }
+
+    // ============ 事件 ============
+    function onMouseMove(e) {
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      if (cursorEl) {
+        cursorEl.style.left = mouseX + 'px';
+        cursorEl.style.top = mouseY + 'px';
+      }
+    }
+
+    function onPointerDown() {
+      initAudio();
+    }
+
+    function onTouchStart(e) {
+      e.preventDefault();
+      if (e.touches.length > 0) {
+        mouseX = e.touches[0].clientX;
+        mouseY = e.touches[0].clientY;
+        initAudio();
+      }
+    }
+
+    function onTouchMove(e) {
+      e.preventDefault();
+      if (e.touches.length > 0) {
+        mouseX = e.touches[0].clientX;
+        mouseY = e.touches[0].clientY;
+        initAudio();
+      }
+    }
+
+    function onTouchEnd(e) {
+      e.preventDefault();
+      if (e.touches.length === 0) {
+        setTimeout(() => { mouseX = -9999; mouseY = -9999; }, 50);
+      }
+    }
+
+    function toggleSound() {
+      isMuted = !isMuted;
+      const btn = document.getElementById('soundToggle');
+      btn.textContent = isMuted ? '🔕' : '🔔';
+      btn.classList.toggle('muted', isMuted);
+    }
+
+    // ============ 更新 ============
+    function update(dt) {
+      // 1. 列物理
+      for (let c = 0; c < columns.length; c++) {
+        const col = columns[c];
+        const colX = col.originX;
+        
+        const dx = mouseX - colX;
+        const horizontalDist = Math.abs(dx);
+        const mouseInTextArea = mouseY > textAreaY && mouseY < textAreaY + textAreaH;
+        
+        if (horizontalDist < CONFIG.pushRadius && mouseInTextArea) {
+          const strength = Math.pow(1 - horizontalDist / CONFIG.pushRadius, 2);
+          const dy = mouseY - textAreaY - textAreaH * 0.5;
+          const yFactor = 1 - Math.abs(dy) / (textAreaH * 0.8);
+          const clampedYFactor = Math.max(0.3, Math.min(1, yFactor));
+          
+          const pushDir = dx > 0 ? -1 : 1;
+          col.velX += pushDir * strength * CONFIG.pushForce * clampedYFactor * 0.15;
+        }
+
+        col.update();
+      }
+
+      // 2. 布料牵连
+      for (let c = 0; c < columns.length; c++) {
+        const col = columns[c];
+        if (c > 0) {
+          const diff = columns[c - 1].offsetX - col.offsetX;
+          col.velX += diff * CONFIG.fabricStiffness;
+        }
+        if (c < columns.length - 1) {
+          const diff = columns[c + 1].offsetX - col.offsetX;
+          col.velX += diff * CONFIG.fabricStiffness;
+        }
+      }
+
+      // 3. 字符个体微散
+      let chimeCols = new Set();
+      for (let c = 0; c < totalCols; c++) {
+        for (let r = 0; r < totalRows; r++) {
+          const ch = charGrid[c][r];
+          if (ch.isRod) {
+            ch.update();
+            continue;
+          }
+
+          const charX = columns[c].currentX + ch.offsetX;
+          const charY = ch.originY + ch.offsetY;
+
+          const dx = charX - mouseX;
+          const dy = charY - mouseY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          if (dist < CONFIG.scatterRadius && dist > 1) {
+            const strength = Math.pow(1 - dist / CONFIG.scatterRadius, 2);
+            const angle = Math.atan2(dy, dx);
+            const randAngle = angle + (Math.random() - 0.5) * 0.4;
+            const force = strength * CONFIG.scatterForce * 0.12;
+            ch.applyForce(
+              Math.cos(randAngle) * force,
+              Math.sin(randAngle) * force
+            );
+
+            if (strength > 0.5 && !chimeCols.has(c)) {
+              chimeCols.add(c);
+              if (Math.random() < 0.15) {
+                playChime(c);
+              }
+            }
+          }
+
+          ch.update();
+        }
+      }
+    }
+
+    // ============ 渲染 ============
+    function render() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      ctx.fillStyle = '#f0ece6';
+      ctx.fillRect(0, 0, w, h);
+
+      // 微妙纹理
+      ctx.fillStyle = 'rgba(200, 190, 175, 0.03)';
+      for (let i = 0; i < 60; i++) {
+        const rx = (Math.sin(i * 127.1 + 311.7) * 0.5 + 0.5) * w;
+        const ry = (Math.sin(i * 269.5 + 183.3) * 0.5 + 0.5) * h;
+        ctx.beginPath();
+        ctx.arc(rx, ry, 40 + Math.sin(i) * 20, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 窗帘杆
+      if (rodY !== undefined && columns.length > 0) {
+        const firstColX = columns[0].originX;
+        const lastColX = columns[columns.length - 1].originX;
+        const rodStartX = firstColX - 12;
+        const rodEndX = lastColX + 12;
+        const rodCenterY = rodY + CONFIG.charSize * 0.5;
+
+        ctx.strokeStyle = 'rgba(120, 100, 80, 0.35)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(rodStartX, rodCenterY);
+        ctx.lineTo(rodEndX, rodCenterY);
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(120, 100, 80, 0.3)';
+        ctx.beginPath();
+        ctx.arc(rodStartX, rodCenterY, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(rodEndX, rodCenterY, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (let c = 0; c < columns.length; c += 4) {
+          const cx = columns[c].originX;
+          ctx.strokeStyle = 'rgba(120, 100, 80, 0.15)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(cx, rodCenterY + 4, 3, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(120, 100, 80, 0.08)';
+          ctx.beginPath();
+          ctx.moveTo(cx, rodCenterY + 7);
+          ctx.lineTo(cx, rodCenterY + 12);
+          ctx.stroke();
+        }
+      }
+
+      ctx.font = `${CONFIG.charSize}px "Georgia", "Times New Roman", "Noto Serif SC", serif`;
+      ctx.textBaseline = 'top';
+
+      for (let c = 0; c < totalCols; c++) {
+        for (let r = 0; r < totalRows; r++) {
+          const ch = charGrid[c][r];
+          if (ch.alpha < 0.02) continue;
+
+          const x = ch.x;
+          const y = ch.y;
+
+          if (ch.isRod) {
+            ctx.fillStyle = 'rgba(120, 100, 80, 0.5)';
+            ctx.fillText(ch.char, columns[c].originX, y);
+            continue;
+          }
+
+          const breath = Math.sin(time * 0.8 + c * 0.12 + r * 0.06) * 0.04;
+          const scatterFade = Math.max(0.3, 1 - ch.scatterDist / 120);
+
+          const rv = 60 + Math.floor(breath * 30);
+          const gv = 50 + Math.floor(breath * 25);
+          const bv = 42 + Math.floor(breath * 18);
+          const alpha = 0.8 * scatterFade;
+
+          ctx.fillStyle = `rgba(${rv}, ${gv}, ${bv}, ${alpha})`;
+          ctx.fillText(ch.char, x, y);
+        }
+      }
+
+      if (mouseX > 0 && mouseY > 0) {
+        const grad = ctx.createRadialGradient(mouseX, mouseY, 0, mouseX, mouseY, 50);
+        grad.addColorStop(0, 'rgba(160, 140, 110, 0.06)');
+        grad.addColorStop(1, 'rgba(160, 140, 110, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(mouseX, mouseY, 50, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
